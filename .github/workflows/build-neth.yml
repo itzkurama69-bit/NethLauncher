@@ -1,0 +1,65 @@
+name: Build NethClient
+on: workflow_dispatch
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Get my files
+        uses: actions/checkout@v4
+        with:
+          path: mine
+      - name: Get original OneLauncher
+        uses: actions/checkout@v4
+        with:
+          repository: Polyfrost/OneLauncher
+          ref: 3e4040904dd6313ffccbeaeb4be824088ca6c21a
+          path: src
+      - name: Apply NethClient files
+        run: 7z x -y mine/NethClient-launcher-files.zip -osrc
+      - name: Red theme
+        shell: bash
+        run: |
+          f=src/packages/oneclient_app/src/theme/colors.rs
+          sed -i 's/ACCENT\.get()\.unwrap_or_else(|| palette()\.accent\.rgb())/(176, 16, 26)/' "$f"
+          grep -q "(176, 16, 26)" "$f"
+      - name: Darker red logo
+        shell: bash
+        run: |
+          cd src/packages/oneclient_app/assets
+          sed -i 's/#f0141c/#b0101a/g' logo.svg icons/icon-logo.svg icons/pixel/icon-logo.svg
+          grep -q "#b0101a" logo.svg
+      - name: Rename to nethlauncher
+        shell: python
+        run: |
+          import os
+          for root, dirs, files in os.walk("src"):
+              dirs[:] = [d for d in dirs if d not in (".git", "target")]
+              for name in files:
+                  path = os.path.join(root, name)
+                  try:
+                      with open(path, "rb") as f:
+                          text = f.read().decode("utf-8")
+                  except UnicodeDecodeError:
+                      continue
+                  new = text.replace("oneclient_", "nethlauncher_")
+                  if new != text:
+                      with open(path, "wb") as f:
+                          f.write(new.encode("utf-8"))
+          for root, dirs, files in os.walk("src", topdown=False):
+              if ".git" in root.split(os.sep):
+                  continue
+              for name in files + dirs:
+                  if name.startswith("oneclient_"):
+                      new = "nethlauncher_" + name[len("oneclient_"):]
+                      os.rename(os.path.join(root, name), os.path.join(root, new))
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release -p nethlauncher_app
+        working-directory: src
+      - name: Rename exe
+        shell: bash
+        run: cp src/target/release/nethlauncher_app.exe NethLauncher.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NethClient-windows
+          path: NethLauncher.exe
